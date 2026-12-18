@@ -13,7 +13,7 @@ import numpy as np
 from .common import catmull, smoothstep, curve_dist as seg_dist, poly_inside, blend, save_png, noise2, V
 
 H = 0.37                      # chin -> crown
-ZC = 2.805                    # world z of t = 0 (head middle)
+ZC = 2.775                    # world z of t = 0 (head middle)
 YC = -0.100                   # world y of head axis (face looks to -Y)
 EYE_T = -0.055                # eye line (t units)
 

@@ -2,6 +2,7 @@
 turntable/close-up renders with Eevee."""
 import math, os
 import bpy
+from . import common
 
 
 def toon_material(name, image=None, color=(0.8, 0.8, 0.8), alpha_clip=False, shadow=0.62,
@@ -130,3 +131,47 @@ def shoot(path, center, size, angles, res=(800, 800), elev=0.0):
         W.paste(im, (res[0] * i, 0))
     W.save(path)
     return path
+
+
+# ------------------------------------------------- game-accurate animation pose
+_REF = None
+
+
+def pose_like_game(arm, action, frame):
+    """Pose the A-posed rig the way Source 2 plays Yamato's animation.
+
+    Source 2 animations hold absolute parent-relative bone transforms.
+    Blender actions hold deltas from the rest pose they were imported with
+    (Yamato's original bind). Our rig has a different rest (the A-pose), so
+    each bone gets basis_new = inv(rel_rest_new) @ rel_rest_ref @ basis_ref.
+    """
+    import json
+    from mathutils import Matrix, Vector, Quaternion
+    from bpy_extras import anim_utils
+    global _REF
+    if _REF is None:
+        d = json.load(open(os.path.join(common.WORK, "rest_ref.json")))
+        _REF = {n: Matrix(m) for n, m in d["bones"].items()}
+    bag = anim_utils.action_get_channelbag_for_slot(action, action.slots[0])
+    ch = {}
+    for fc in bag.fcurves:
+        if not fc.data_path.startswith("pose.bones["):
+            continue
+        bn = fc.data_path.split('"')[1]; prop = fc.data_path.rsplit(".", 1)[1]
+        ch.setdefault(bn, {}).setdefault(prop, {})[fc.array_index] = fc.evaluate(frame)
+    for pb in arm.pose.bones:
+        c = ch.get(pb.name, {})
+        loc = Vector([c.get("location", {}).get(i, 0.0) for i in range(3)])
+        q = c.get("rotation_quaternion", {})
+        rot = Quaternion([q.get(0, 1.0), q.get(1, 0.0), q.get(2, 0.0), q.get(3, 0.0)]).normalized()
+        sc = Vector([c.get("scale", {}).get(i, 1.0) for i in range(3)])
+        basis_ref = Matrix.LocRotScale(loc, rot, sc)
+        b = pb.bone; n = b.name
+        if b.parent:
+            rel_ref = _REF[b.parent.name].inverted() @ _REF[n]
+            rel_new = b.parent.matrix_local.inverted() @ b.matrix_local
+        else:
+            rel_ref, rel_new = _REF[n], b.matrix_local
+        pb.rotation_mode = "QUATERNION"
+        pb.matrix_basis = rel_new.inverted() @ rel_ref @ basis_ref
+    bpy.context.view_layer.update()
